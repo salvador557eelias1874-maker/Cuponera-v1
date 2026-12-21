@@ -19,16 +19,27 @@ import * as Sharing from 'expo-sharing';
 import * as MediaLibrary from 'expo-media-library';
 import * as Print from 'expo-print';
 
-const STORAGE_COUPONS = '@cuponera_pro_coupons_v1';
-const STORAGE_CONFIG = '@cuponera_pro_config_v1';
+const STORAGE_COUPONS = '@cuponera_pro_coupons_v2';
+const STORAGE_CONFIG = '@cuponera_pro_config_v2';
 
 const COLOR_PALETTE = [
-  { name: 'Azul Ejecutivo', hex: '#1D4ED8' },
-  { name: 'Esmeralda', hex: '#047857' },
-  { name: 'Borgoña', hex: '#991B1B' },
-  { name: 'Naranja Comercio', hex: '#C2410C' },
-  { name: 'Violeta', hex: '#6D28D9' },
-  { name: 'Negro Clásico', hex: '#111827' },
+  { name: 'Azul Ejecutivo', hex: '#1D4ED8', lightText: true },
+  { name: 'Esmeralda', hex: '#047857', lightText: true },
+  { name: 'Borgoña', hex: '#991B1B', lightText: true },
+  { name: 'Naranja', hex: '#C2410C', lightText: true },
+  { name: 'Violeta', hex: '#6D28D9', lightText: true },
+  { name: 'Negro Clásico', hex: '#111827', lightText: true },
+  { name: 'Amarillo', hex: '#EAB308', lightText: false },
+  { name: 'Turquesa', hex: '#06B6D4', lightText: false },
+  { name: 'Lila Claro', hex: '#A78BFA', lightText: false },
+];
+
+const TICKET_TEMPLATES = [
+  { id: 'CLASSIC', label: '1. Clásico' },
+  { id: 'GIFT_RIBBON', label: '2. Gala / Regalo' },
+  { id: 'LUXURY_DARK', label: '3. Negro & Oro' },
+  { id: 'STUB_BARCODE', label: '4. Ticket Troquel' },
+  { id: 'MODERN_SPLIT', label: '5. Promo Moderna' },
 ];
 
 const DEFAULT_CONFIG = {
@@ -40,35 +51,42 @@ const DEFAULT_CONFIG = {
   pin: '1234',
 };
 
+const isLightColor = (hex) => {
+  const lightHexes = ['#EAB308', '#06B6D4', '#A78BFA'];
+  return lightHexes.includes((hex || '').toUpperCase());
+};
+
 export default function App() {
-  const [activeTab, setActiveTab] = useState('create'); // 'create' | 'list' | 'settings'
+  const [activeTab, setActiveTab] = useState('create');
   const [config, setConfig] = useState(DEFAULT_CONFIG);
   const [coupons, setCoupons] = useState([]);
 
   // Formulario nuevo cupón
-  const [couponType, setCouponType] = useState('PERCENT'); // 'PERCENT' | 'AMOUNT' | 'GIFT'
+  const [couponType, setCouponType] = useState('PERCENT'); // 'PERCENT' | 'AMOUNT' | 'GIFT' | 'FREE'
+  const [templateStyle, setTemplateStyle] = useState('CLASSIC');
   const [valueInput, setValueInput] = useState('');
   const [titleInput, setTitleInput] = useState('');
   const [clientName, setClientName] = useState('');
   const [clientDni, setClientDni] = useState('');
   const [clientPhone, setClientPhone] = useState('');
   const [validDays, setValidDays] = useState('30');
+  const [maxUsesInput, setMaxUsesInput] = useState('1');
   const [notes, setNotes] = useState('');
 
   // Listado y filtros
   const [searchQuery, setSearchQuery] = useState('');
-  const [statusFilter, setStatusFilter] = useState('ALL'); // 'ALL' | 'ACTIVE' | 'REDEEMED' | 'CANCELLED'
+  const [statusFilter, setStatusFilter] = useState('ALL');
 
-  // Modal de Ticket / Vista Previa
+  // Modal de Ticket
   const [selectedCoupon, setSelectedCoupon] = useState(null);
   const ticketRef = useRef(null);
 
   // Modal de Seguridad PIN
   const [pinModalVisible, setPinModalVisible] = useState(false);
   const [pinInput, setPinInput] = useState('');
-  const [pendingAction, setPendingAction] = useState(null); // { type: 'REDEEM' | 'CANCEL' | 'SAVE_CONFIG', couponId?: string }
+  const [pendingAction, setPendingAction] = useState(null);
 
-  // Estados temporales de configuración
+  // Estados de configuración
   const [editBusinessName, setEditBusinessName] = useState(DEFAULT_CONFIG.businessName);
   const [editCategory, setEditCategory] = useState(DEFAULT_CONFIG.category);
   const [editPhone, setEditPhone] = useState(DEFAULT_CONFIG.phone);
@@ -129,63 +147,75 @@ export default function App() {
   };
 
   const handleCreateCoupon = async () => {
-    if (!valueInput.trim()) {
+    if (couponType !== 'FREE' && !valueInput.trim()) {
       Alert.alert('Falta el beneficio', 'Ingresá el porcentaje o el monto del cupón.');
-      return;
-    }
-    if (!clientName.trim()) {
-      Alert.alert('Falta el cliente', 'Ingresá el nombre y apellido del beneficiario.');
       return;
     }
 
     const daysNum = parseInt(validDays, 10) || 30;
+    const usesNum = Math.max(1, parseInt(maxUsesInput, 10) || 1);
     const now = new Date();
     const expires = new Date(now.getTime() + daysNum * 24 * 60 * 60 * 1000);
+
+    const defaultTitle =
+      couponType === 'FREE'
+        ? 'PASE SIN CARGO / FREE'
+        : couponType === 'GIFT'
+        ? 'GIFT VOUCHER'
+        : couponType === 'PERCENT'
+        ? 'CUPÓN DE DESCUENTO'
+        : 'VOUCHER PROMOCIONAL';
 
     const newCoupon = {
       id: Date.now().toString(),
       code: generateCode(),
       type: couponType,
-      value: valueInput.trim(),
-      title:
-        titleInput.trim() ||
-        (couponType === 'GIFT'
-          ? 'TARJETA DE REGALO'
-          : couponType === 'PERCENT'
-          ? 'CUPÓN DE DESCUENTO'
-          : 'VOUCHER PROMOCIONAL'),
-      clientName: clientName.trim(),
+      template: templateStyle,
+      value: couponType === 'FREE' ? valueInput.trim() || 'SIN CARGO' : valueInput.trim(),
+      title: titleInput.trim() || defaultTitle,
+      clientName: clientName.trim() || 'Portador / Cliente',
       clientDni: clientDni.trim(),
       clientPhone: clientPhone.trim(),
       notes: notes.trim(),
       createdAt: now.toISOString(),
       expiresAt: expires.toISOString(),
-      status: 'ACTIVE', // 'ACTIVE' | 'REDEEMED' | 'CANCELLED'
+      maxUses: usesNum,
+      usedCount: 0,
+      status: 'ACTIVE',
       redeemedAt: null,
     };
 
     const updated = [newCoupon, ...coupons];
     await persistCoupons(updated);
 
-    // Limpiar formulario
     setValueInput('');
     setTitleInput('');
     setClientName('');
     setClientDni('');
     setClientPhone('');
     setNotes('');
+    setMaxUsesInput('1');
 
-    // Abrir ticket listo para enviar/imprimir
     setSelectedCoupon(newCoupon);
   };
 
   const formatBenefitText = (coupon) => {
     if (coupon.type === 'PERCENT') return `${coupon.value}% OFF`;
+    if (coupon.type === 'FREE') {
+      return coupon.value && coupon.value !== 'SIN CARGO'
+        ? `FREE • ${coupon.value}`
+        : 'SIN CARGO';
+    }
     return `$${coupon.value}`;
   };
 
   const buildShareText = (coupon) => {
     const benefit = formatBenefitText(coupon);
+    const usesText =
+      (coupon.maxUses || 1) > 1
+        ? `Válido por ${coupon.maxUses} usos (quedan ${(coupon.maxUses || 1) - (coupon.usedCount || 0)}).`
+        : 'Válido por un único uso.';
+
     const lines = [
       `🎟️ *${coupon.title}*`,
       `🏪 *${config.businessName}* (${config.category})`,
@@ -194,11 +224,12 @@ export default function App() {
       `🔑 *CÓDIGO:* ${coupon.code}`,
       `👤 *TITULAR:* ${coupon.clientName}${coupon.clientDni ? ` (DNI: ${coupon.clientDni})` : ''}`,
       `📅 *VÁLIDO HASTA:* ${formatDate(coupon.expiresAt)}`,
+      `🔁 *USOS:* ${coupon.usedCount || 0} de ${coupon.maxUses || 1}`,
       coupon.notes ? `📝 *CONDICIONES:* ${coupon.notes}` : null,
       config.address ? `📍 *DIRECCIÓN:* ${config.address}` : null,
       config.phone ? `📞 *CONTACTO:* ${config.phone}` : null,
       `━━━━━━━━━━━━━━━━━━`,
-      `_Presentá este ticket al momento de tu compra. Válido por un único uso._`,
+      `_${usesText}_`,
     ].filter(Boolean);
     return lines.join('\n');
   };
@@ -274,107 +305,67 @@ export default function App() {
 
   const handlePrintOrPdf = async (coupon) => {
     const benefit = formatBenefitText(coupon);
+    const tpl = coupon.template || 'CLASSIC';
+    const isDark = tpl === 'LUXURY_DARK';
+    const bg = isDark ? '#111827' : '#FFFFFF';
+    const fg = isDark ? '#F9FAFB' : '#111827';
+    const goldOrAccent = isDark ? '#F59E0B' : config.accentColor;
+    const headerFg = isDark ? '#111827' : isLightColor(config.accentColor) ? '#111827' : '#FFFFFF';
+
     const html = `
       <!DOCTYPE html>
       <html>
         <head>
           <meta charset="utf-8" />
           <style>
-            body {
-              font-family: Helvetica, Arial, sans-serif;
-              padding: 24px;
-              background: #ffffff;
-              color: #111827;
-            }
+            body { font-family: Helvetica, Arial, sans-serif; padding: 24px; background: #fff; }
             .ticket {
-              max-width: 420px;
-              margin: 0 auto;
-              border: 2px dashed ${config.accentColor};
-              border-radius: 16px;
-              overflow: hidden;
+              max-width: 440px; margin: 0 auto;
+              background: ${bg}; color: ${fg};
+              border: ${tpl === 'STUB_BARCODE' ? '3px solid' : '2px dashed'} ${goldOrAccent};
+              border-radius: 14px; overflow: hidden;
             }
             .header {
-              background: ${config.accentColor};
-              color: #ffffff;
-              padding: 20px;
-              text-align: center;
+              background: ${goldOrAccent}; color: ${headerFg};
+              padding: 18px; text-align: center;
             }
-            .biz-name {
-              font-size: 22px;
-              font-weight: bold;
-              margin: 0;
-              letter-spacing: 1px;
+            .biz { font-size: 20px; font-weight: bold; margin: 0; letter-spacing: 1px; }
+            .cat { font-size: 12px; opacity: 0.9; margin-top: 4px; }
+            .body { padding: 20px; text-align: center; }
+            .title { font-size: 12px; font-weight: bold; letter-spacing: 1.5px; opacity: 0.75; }
+            .benefit { font-size: 38px; font-weight: 900; color: ${goldOrAccent}; margin: 10px 0; }
+            .code {
+              display: inline-block; padding: 8px 18px; border-radius: 8px;
+              background: ${isDark ? '#1F2937' : '#F3F4F6'};
+              border: 1px solid ${goldOrAccent};
+              font-size: 19px; font-weight: bold; letter-spacing: 3px; margin: 10px 0;
             }
-            .biz-cat {
-              font-size: 12px;
-              opacity: 0.9;
-              margin-top: 4px;
-            }
-            .body {
-              padding: 22px;
-              text-align: center;
-            }
-            .coupon-title {
-              font-size: 13px;
-              font-weight: bold;
-              color: #6B7280;
-              letter-spacing: 1.5px;
-              text-transform: uppercase;
-            }
-            .benefit {
-              font-size: 42px;
-              font-weight: 900;
-              color: ${config.accentColor};
-              margin: 12px 0;
-            }
-            .code-box {
-              background: #F3F4F6;
-              border: 1px solid #D1D5DB;
-              border-radius: 8px;
-              padding: 10px 16px;
-              font-size: 20px;
-              font-weight: bold;
-              letter-spacing: 3px;
-              margin: 14px 0;
-            }
-            .details {
-              text-align: left;
-              font-size: 13px;
-              line-height: 1.6;
-              border-top: 1px solid #E5E7EB;
-              padding-top: 14px;
-              margin-top: 14px;
-            }
-            .footer {
-              background: #F9FAFB;
-              padding: 12px 20px;
-              font-size: 11px;
-              color: #6B7280;
-              text-align: center;
-              border-top: 1px solid #E5E7EB;
-            }
+            .barcode { font-family: monospace; letter-spacing: 2px; font-size: 18px; margin-top: 6px; }
+            .meta { text-align: left; font-size: 13px; line-height: 1.6; border-top: 1px dashed #9CA3AF; padding-top: 12px; margin-top: 12px; }
+            .footer { padding: 10px; font-size: 11px; text-align: center; opacity: 0.8; border-top: 1px solid #374151; }
           </style>
         </head>
         <body>
           <div class="ticket">
             <div class="header">
-              <p class="biz-name">${config.businessName}</p>
-              <p class="biz-cat">${config.category}</p>
+              <p class="biz">${tpl === 'GIFT_RIBBON' ? '🎀 ' : ''}${config.businessName}</p>
+              <p class="cat">${config.category}</p>
             </div>
             <div class="body">
-              <div class="coupon-title">${coupon.title}</div>
+              <div class="title">${coupon.title}</div>
               <div class="benefit">${benefit}</div>
-              <div class="code-box">${coupon.code}</div>
-              <div class="details">
+              <div class="code">${coupon.code}</div>
+              ${tpl === 'STUB_BARCODE' ? `<div class="barcode">|||| || ||| |||| | ||| ||||</div>` : ''}
+              <div class="meta">
                 <div><strong>Titular:</strong> ${coupon.clientName}</div>
                 ${coupon.clientDni ? `<div><strong>DNI:</strong> ${coupon.clientDni}</div>` : ''}
-                <div><strong>Emisión:</strong> ${formatDate(coupon.createdAt)}</div>
-                <div><strong>Vencimiento:</strong> ${formatDate(coupon.expiresAt)}</div>
+                <div><strong>Válido hasta:</strong> ${formatDate(coupon.expiresAt)}</div>
+                <div><strong>Usos habilitados:</strong> ${coupon.usedCount || 0} de ${coupon.maxUses || 1}</div>
                 ${coupon.notes ? `<div><strong>Condiciones:</strong> ${coupon.notes}</div>` : ''}
               </div>
             </div>
             <div class="footer">
-              ${config.address ? `${config.address} • ` : ''}${config.phone || 'Válido por un único uso'}
+              ${config.address ? `${config.address} • ` : ''}${config.phone || 'Presentar al momento de la compra'}
             </div>
           </div>
         </body>
@@ -403,20 +394,30 @@ export default function App() {
     if (!pendingAction) return;
 
     if (pendingAction.type === 'REDEEM') {
-      const updated = coupons.map((c) =>
-        c.id === pendingAction.couponId
-          ? { ...c, status: 'REDEEMED', redeemedAt: new Date().toISOString() }
-          : c
-      );
+      let resultMessage = 'El cupón quedó marcado como CANJEADO.';
+      const updated = coupons.map((c) => {
+        if (c.id !== pendingAction.couponId) return c;
+        const maxU = c.maxUses || 1;
+        const nextUsed = (c.usedCount || 0) + 1;
+        const isCompleted = nextUsed >= maxU;
+        if (!isCompleted) {
+          resultMessage = `Se registró 1 uso (${nextUsed} de ${maxU}). Le quedan ${
+            maxU - nextUsed
+          } uso(s) disponibles.`;
+        }
+        return {
+          ...c,
+          usedCount: nextUsed,
+          status: isCompleted ? 'REDEEMED' : 'ACTIVE',
+          redeemedAt: new Date().toISOString(),
+        };
+      });
       await persistCoupons(updated);
       if (selectedCoupon && selectedCoupon.id === pendingAction.couponId) {
-        setSelectedCoupon({
-          ...selectedCoupon,
-          status: 'REDEEMED',
-          redeemedAt: new Date().toISOString(),
-        });
+        const refreshed = updated.find((item) => item.id === pendingAction.couponId);
+        if (refreshed) setSelectedCoupon(refreshed);
       }
-      Alert.alert('Cupón Validado', 'El cupón quedó marcado como CANJEADO.');
+      Alert.alert('Validación Exitosa', resultMessage);
     } else if (pendingAction.type === 'CANCEL') {
       const updated = coupons.map((c) =>
         c.id === pendingAction.couponId ? { ...c, status: 'CANCELLED' } : c
@@ -464,21 +465,246 @@ export default function App() {
 
   const activeCount = coupons.filter((c) => getEffectiveStatus(c) === 'ACTIVE').length;
   const redeemedCount = coupons.filter((c) => getEffectiveStatus(c) === 'REDEEMED').length;
+  const headerTextColor = isLightColor(config.accentColor) ? '#111827' : '#FFFFFF';
+  const headerSubColor = isLightColor(config.accentColor) ? '#374151' : '#E5E7EB';
+
+  // Renderizador de los 5 formatos visuales del cupón
+  const renderTicketVisual = (coupon) => {
+    const tpl = coupon.template || 'CLASSIC';
+    const benefit = formatBenefitText(coupon);
+    const usesLabel = `Usos: ${coupon.usedCount || 0}/${coupon.maxUses || 1}`;
+
+    // FORMATO 3: LUXURY NEGRO Y ORO
+    if (tpl === 'LUXURY_DARK') {
+      const gold = '#F59E0B';
+      return (
+        <View style={[styles.ticketBox, { backgroundColor: '#111827', borderColor: gold }]}>
+          <View style={styles.luxRibbonTop}>
+            <Text style={styles.luxRibbonText}>🎀 {config.businessName.toUpperCase()}</Text>
+            <Text style={styles.luxCatText}>{config.category}</Text>
+          </View>
+          <View style={styles.ticketBody}>
+            <Text style={[styles.ticketTitle, { color: gold }]}>{coupon.title}</Text>
+            <Text style={[styles.ticketValue, { color: '#FFFFFF' }]}>{benefit}</Text>
+            <View style={[styles.ticketCodeBox, { backgroundColor: '#1F2937', borderColor: gold }]}>
+              <Text style={[styles.ticketCodeText, { color: gold }]}>{coupon.code}</Text>
+            </View>
+            <View style={[styles.ticketMeta, { borderTopColor: '#374151' }]}>
+              <Text style={[styles.ticketMetaLine, { color: '#E5E7EB' }]}>
+                <Text style={{ fontWeight: 'bold', color: gold }}>Titular: </Text>
+                {coupon.clientName}
+              </Text>
+              {coupon.clientDni ? (
+                <Text style={[styles.ticketMetaLine, { color: '#E5E7EB' }]}>
+                  <Text style={{ fontWeight: 'bold', color: gold }}>DNI: </Text>
+                  {coupon.clientDni}
+                </Text>
+              ) : null}
+              <Text style={[styles.ticketMetaLine, { color: '#E5E7EB' }]}>
+                <Text style={{ fontWeight: 'bold', color: gold }}>Vence: </Text>
+                {formatDate(coupon.expiresAt)} • {usesLabel}
+              </Text>
+              {coupon.notes ? (
+                <Text style={[styles.ticketMetaLine, { color: '#D1D5DB' }]}>
+                  <Text style={{ fontWeight: 'bold', color: gold }}>Condiciones: </Text>
+                  {coupon.notes}
+                </Text>
+              ) : null}
+            </View>
+          </View>
+          <View style={[styles.ticketFooter, { backgroundColor: '#030717', borderTopColor: '#374151' }]}>
+            <Text style={[styles.ticketFooterText, { color: '#9CA3AF' }]}>
+              {config.address ? `${config.address} • ` : ''}
+              {config.phone || 'Gift Voucher Exclusivo'}
+            </Text>
+          </View>
+        </View>
+      );
+    }
+
+    // FORMATO 4: TICKET TROQUELADO CON CÓDIGO DE BARRAS
+    if (tpl === 'STUB_BARCODE') {
+      return (
+        <View style={[styles.stubOuter, { borderColor: config.accentColor }]}>
+          <View style={[styles.stubBanner, { backgroundColor: config.accentColor }]}>
+            <Text style={[styles.stubBannerText, { color: headerTextColor }]}>
+              {config.businessName.toUpperCase()}
+            </Text>
+          </View>
+          <View style={styles.stubMainRow}>
+            <View style={styles.stubLeft}>
+              <Text style={styles.stubTitle}>{coupon.title}</Text>
+              <Text style={[styles.stubValue, { color: config.accentColor }]}>{benefit}</Text>
+              <Text style={styles.stubClient}>Titular: {coupon.clientName}</Text>
+              <Text style={styles.stubSmall}>
+                Vence: {formatDate(coupon.expiresAt)} • {usesLabel}
+              </Text>
+              {coupon.notes ? <Text style={styles.stubSmall}>{coupon.notes}</Text> : null}
+            </View>
+            <View style={styles.stubDivider} />
+            <View style={styles.stubRight}>
+              <Text style={styles.barcodeLines}>|||| || ||| ||||</Text>
+              <Text style={styles.barcodeLines}>||| |||| || |||</Text>
+              <Text style={styles.stubCode}>{coupon.code}</Text>
+            </View>
+          </View>
+          <View style={styles.ticketFooter}>
+            <Text style={styles.ticketFooterText}>
+              {config.address ? `${config.address} • ` : ''}
+              {config.phone || config.category}
+            </Text>
+          </View>
+        </View>
+      );
+    }
+
+    // FORMATO 2: GALA / REGALO CON MOÑO Y SELLO CIRCULAR
+    if (tpl === 'GIFT_RIBBON') {
+      return (
+        <View style={[styles.ticketBox, { borderColor: config.accentColor, borderStyle: 'solid' }]}>
+          <View style={[styles.galaTopStrip, { backgroundColor: config.accentColor }]}>
+            <Text style={[styles.galaRibbonIcon, { color: headerTextColor }]}>🎀</Text>
+            <View style={{ flex: 1, marginLeft: 10 }}>
+              <Text style={[styles.ticketBiz, { color: headerTextColor }]}>
+                {config.businessName}
+              </Text>
+              <Text style={[styles.ticketCat, { color: headerSubColor }]}>{config.category}</Text>
+            </View>
+            <View style={styles.galaValueCircle}>
+              <Text style={styles.galaCircleLabel}>VALOR</Text>
+              <Text style={[styles.galaCircleVal, { color: config.accentColor }]}>{benefit}</Text>
+            </View>
+          </View>
+          <View style={styles.ticketBody}>
+            <Text style={[styles.galaScriptTitle, { color: config.accentColor }]}>
+              {coupon.title}
+            </Text>
+            <View style={styles.ticketCodeBox}>
+              <Text style={styles.ticketCodeText}>{coupon.code}</Text>
+            </View>
+            <View style={styles.ticketMeta}>
+              <Text style={styles.ticketMetaLine}>
+                <Text style={{ fontWeight: 'bold' }}>Para: </Text>
+                {coupon.clientName} {coupon.clientDni ? `(DNI ${coupon.clientDni})` : ''}
+              </Text>
+              <Text style={styles.ticketMetaLine}>
+                <Text style={{ fontWeight: 'bold' }}>Válido hasta: </Text>
+                {formatDate(coupon.expiresAt)} • {usesLabel}
+              </Text>
+              {coupon.notes ? (
+                <Text style={styles.ticketMetaLine}>
+                  <Text style={{ fontWeight: 'bold' }}>Detalle: </Text>
+                  {coupon.notes}
+                </Text>
+              ) : null}
+            </View>
+          </View>
+          <View style={styles.ticketFooter}>
+            <Text style={styles.ticketFooterText}>
+              {config.address ? `${config.address} • ` : ''}
+              {config.phone || 'Presentar este voucher en caja'}
+            </Text>
+          </View>
+        </View>
+      );
+    }
+
+    // FORMATO 5: PROMO MODERNA BICOLOR
+    if (tpl === 'MODERN_SPLIT') {
+      return (
+        <View style={[styles.ticketBox, { borderColor: '#111827', borderStyle: 'solid' }]}>
+          <View style={styles.splitRow}>
+            <View style={[styles.splitLeft, { backgroundColor: config.accentColor }]}>
+              <Text style={[styles.splitBiz, { color: headerTextColor }]}>
+                {config.businessName}
+              </Text>
+              <Text style={[styles.splitBenefit, { color: headerTextColor }]}>{benefit}</Text>
+              <Text style={[styles.splitTitle, { color: headerSubColor }]}>{coupon.title}</Text>
+            </View>
+            <View style={styles.splitRight}>
+              <Text style={styles.splitCodeLabel}>CÓDIGO</Text>
+              <Text style={styles.splitCode}>{coupon.code}</Text>
+              <Text style={styles.splitMeta}>{coupon.clientName}</Text>
+              <Text style={styles.splitMeta}>Vence: {formatDate(coupon.expiresAt)}</Text>
+              <Text style={styles.splitMeta}>{usesLabel}</Text>
+            </View>
+          </View>
+          {coupon.notes ? (
+            <View style={styles.ticketFooter}>
+              <Text style={styles.ticketFooterText}>{coupon.notes}</Text>
+            </View>
+          ) : null}
+        </View>
+      );
+    }
+
+    // FORMATO 1: CLÁSICO (POR DEFECTO)
+    return (
+      <View style={[styles.ticketBox, { borderColor: config.accentColor }]}>
+        <View style={[styles.ticketHeader, { backgroundColor: config.accentColor }]}>
+          <Text style={[styles.ticketBiz, { color: headerTextColor }]}>{config.businessName}</Text>
+          <Text style={[styles.ticketCat, { color: headerSubColor }]}>{config.category}</Text>
+        </View>
+
+        <View style={styles.ticketBody}>
+          <Text style={styles.ticketTitle}>{coupon.title}</Text>
+          <Text style={[styles.ticketValue, { color: config.accentColor }]}>{benefit}</Text>
+
+          <View style={styles.ticketCodeBox}>
+            <Text style={styles.ticketCodeText}>{coupon.code}</Text>
+          </View>
+
+          <View style={styles.ticketMeta}>
+            <Text style={styles.ticketMetaLine}>
+              <Text style={{ fontWeight: 'bold' }}>Titular: </Text>
+              {coupon.clientName}
+            </Text>
+            {coupon.clientDni ? (
+              <Text style={styles.ticketMetaLine}>
+                <Text style={{ fontWeight: 'bold' }}>DNI: </Text>
+                {coupon.clientDni}
+              </Text>
+            ) : null}
+            <Text style={styles.ticketMetaLine}>
+              <Text style={{ fontWeight: 'bold' }}>Válido hasta: </Text>
+              {formatDate(coupon.expiresAt)} ({usesLabel})
+            </Text>
+            {coupon.notes ? (
+              <Text style={styles.ticketMetaLine}>
+                <Text style={{ fontWeight: 'bold' }}>Condiciones: </Text>
+                {coupon.notes}
+              </Text>
+            ) : null}
+          </View>
+        </View>
+
+        <View style={styles.ticketFooter}>
+          <Text style={styles.ticketFooterText}>
+            {config.address ? `${config.address} • ` : ''}
+            {config.phone || 'Presentar al momento de la compra'}
+          </Text>
+        </View>
+      </View>
+    );
+  };
 
   return (
     <SafeAreaView style={styles.safeArea}>
-      <StatusBar barStyle="light-content" backgroundColor={config.accentColor} />
+      <StatusBar
+        barStyle={isLightColor(config.accentColor) ? 'dark-content' : 'light-content'}
+        backgroundColor={config.accentColor}
+      />
 
       {/* Encabezado de marca */}
       <View style={[styles.topBar, { backgroundColor: config.accentColor }]}>
         <View>
-          <Text style={styles.topBarTitle}>CUPONERA PRO</Text>
-          <Text style={styles.topBarSub}>
+          <Text style={[styles.topBarTitle, { color: headerTextColor }]}>CUPONERA PRO</Text>
+          <Text style={[styles.topBarSub, { color: headerSubColor }]}>
             {config.businessName} • {activeCount} activos / {redeemedCount} canjeados
           </Text>
         </View>
         <View style={styles.brandBadge}>
-          <Text style={styles.brandBadgeText}>EV</Text>
+          <Text style={[styles.brandBadgeText, { color: headerTextColor }]}>EV</Text>
         </View>
       </View>
 
@@ -494,7 +720,7 @@ export default function App() {
           <Text
             style={[
               styles.navBtnText,
-              activeTab === 'create' && { color: config.accentColor, fontWeight: 'bold' },
+              activeTab === 'create' && { color: '#111827', fontWeight: 'bold' },
             ]}
           >
             + Emitir
@@ -511,7 +737,7 @@ export default function App() {
           <Text
             style={[
               styles.navBtnText,
-              activeTab === 'list' && { color: config.accentColor, fontWeight: 'bold' },
+              activeTab === 'list' && { color: '#111827', fontWeight: 'bold' },
             ]}
           >
             Validar ({coupons.length})
@@ -531,7 +757,7 @@ export default function App() {
           <Text
             style={[
               styles.navBtnText,
-              activeTab === 'settings' && { color: config.accentColor, fontWeight: 'bold' },
+              activeTab === 'settings' && { color: '#111827', fontWeight: 'bold' },
             ]}
           >
             Comercio / PIN
@@ -542,17 +768,44 @@ export default function App() {
       {/* PESTAÑA 1: EMITIR CUPÓN */}
       {activeTab === 'create' && (
         <ScrollView style={styles.content} contentContainerStyle={styles.contentPad}>
-          <Text style={styles.sectionTitle}>Tipo de Beneficio</Text>
-          <View style={styles.segmentRow}>
+          <Text style={styles.sectionTitle}>1. Diseño del Cupón / Ticket</Text>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 8 }}>
+            {TICKET_TEMPLATES.map((tpl) => (
+              <TouchableOpacity
+                key={tpl.id}
+                style={[
+                  styles.templateChip,
+                  templateStyle === tpl.id && {
+                    backgroundColor: config.accentColor,
+                    borderColor: config.accentColor,
+                  },
+                ]}
+                onPress={() => setTemplateStyle(tpl.id)}
+              >
+                <Text
+                  style={[
+                    styles.templateChipText,
+                    templateStyle === tpl.id && { color: headerTextColor, fontWeight: 'bold' },
+                  ]}
+                >
+                  {tpl.label}
+                </Text>
+              </TouchableOpacity>
+            ))}
+          </ScrollView>
+
+          <Text style={styles.sectionTitle}>2. Tipo de Beneficio</Text>
+          <View style={styles.segmentGrid}>
             {[
               { key: 'PERCENT', label: '% Descuento' },
               { key: 'AMOUNT', label: '$ Monto Fijo' },
               { key: 'GIFT', label: '🎁 Gift Card' },
+              { key: 'FREE', label: '✨ Sin Cargo / Free' },
             ].map((item) => (
               <TouchableOpacity
                 key={item.key}
                 style={[
-                  styles.segmentBtn,
+                  styles.segmentBtnHalf,
                   couponType === item.key && {
                     backgroundColor: config.accentColor,
                     borderColor: config.accentColor,
@@ -563,7 +816,7 @@ export default function App() {
                 <Text
                   style={[
                     styles.segmentText,
-                    couponType === item.key && { color: '#FFFFFF', fontWeight: 'bold' },
+                    couponType === item.key && { color: headerTextColor, fontWeight: 'bold' },
                   ]}
                 >
                   {item.label}
@@ -573,12 +826,22 @@ export default function App() {
           </View>
 
           <Text style={styles.label}>
-            {couponType === 'PERCENT' ? 'Porcentaje de descuento (%)' : 'Valor en pesos ($)'}
+            {couponType === 'PERCENT'
+              ? 'Porcentaje de descuento (%)'
+              : couponType === 'FREE'
+              ? '¿Qué incluye sin cargo? (opcional, ej: Envío / Café)'
+              : 'Valor en pesos ($)'}
           </Text>
           <TextInput
             style={styles.input}
-            placeholder={couponType === 'PERCENT' ? 'Ej: 20' : 'Ej: 5000'}
-            keyboardType="numeric"
+            placeholder={
+              couponType === 'PERCENT'
+                ? 'Ej: 20'
+                : couponType === 'FREE'
+                ? 'Dejar vacío para "SIN CARGO" o escribir detalle'
+                : 'Ej: 5000'
+            }
+            keyboardType={couponType === 'FREE' ? 'default' : 'numeric'}
             value={valueInput}
             onChangeText={setValueInput}
           />
@@ -591,25 +854,17 @@ export default function App() {
             onChangeText={setTitleInput}
           />
 
-          <Text style={styles.sectionTitle}>Datos del Beneficiario</Text>
-
-          <Text style={styles.label}>Nombre y Apellido *</Text>
-          <TextInput
-            style={styles.input}
-            placeholder="Ej: Juan Pérez"
-            value={clientName}
-            onChangeText={setClientName}
-          />
+          <Text style={styles.sectionTitle}>3. Reglas de Uso y Beneficiario (opcional)</Text>
 
           <View style={styles.twoCol}>
             <View style={{ flex: 1, marginRight: 8 }}>
-              <Text style={styles.label}>DNI / Documento</Text>
+              <Text style={styles.label}>Cantidad de usos</Text>
               <TextInput
                 style={styles.input}
-                placeholder="Ej: 30123456"
+                placeholder="1"
                 keyboardType="numeric"
-                value={clientDni}
-                onChangeText={setClientDni}
+                value={maxUsesInput}
+                onChangeText={setMaxUsesInput}
               />
             </View>
             <View style={{ flex: 1 }}>
@@ -624,14 +879,36 @@ export default function App() {
             </View>
           </View>
 
-          <Text style={styles.label}>WhatsApp del cliente (con código de área, opcional)</Text>
+          <Text style={styles.label}>Nombre y Apellido (opcional)</Text>
           <TextInput
             style={styles.input}
-            placeholder="Ej: 5491122334455"
-            keyboardType="phone-pad"
-            value={clientPhone}
-            onChangeText={setClientPhone}
+            placeholder="Dejar vacío para cupón al portador"
+            value={clientName}
+            onChangeText={setClientName}
           />
+
+          <View style={styles.twoCol}>
+            <View style={{ flex: 1, marginRight: 8 }}>
+              <Text style={styles.label}>DNI (opcional)</Text>
+              <TextInput
+                style={styles.input}
+                placeholder="Ej: 30123456"
+                keyboardType="numeric"
+                value={clientDni}
+                onChangeText={setClientDni}
+              />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.label}>WhatsApp (opcional)</Text>
+              <TextInput
+                style={styles.input}
+                placeholder="54911..."
+                keyboardType="phone-pad"
+                value={clientPhone}
+                onChangeText={setClientPhone}
+              />
+            </View>
+          </View>
 
           <Text style={styles.label}>Condiciones o detalle (opcional)</Text>
           <TextInput
@@ -645,7 +922,9 @@ export default function App() {
             style={[styles.primaryBtn, { backgroundColor: config.accentColor }]}
             onPress={handleCreateCoupon}
           >
-            <Text style={styles.primaryBtnText}>GENERAR CUPÓN / TICKET</Text>
+            <Text style={[styles.primaryBtnText, { color: headerTextColor }]}>
+              GENERAR CUPÓN / TICKET
+            </Text>
           </TouchableOpacity>
         </ScrollView>
       )}
@@ -681,7 +960,7 @@ export default function App() {
                   <Text
                     style={[
                       styles.filterChipText,
-                      statusFilter === f.key && { color: '#FFF', fontWeight: 'bold' },
+                      statusFilter === f.key && { color: headerTextColor, fontWeight: 'bold' },
                     ]}
                   >
                     {f.label}
@@ -707,7 +986,7 @@ export default function App() {
                     : '#DC2626';
                 const badgeLabel =
                   eff === 'ACTIVE'
-                    ? 'ACTIVO'
+                    ? `ACTIVO (${c.usedCount || 0}/${c.maxUses || 1})`
                     : eff === 'REDEEMED'
                     ? 'CANJEADO'
                     : eff === 'EXPIRED'
@@ -721,7 +1000,7 @@ export default function App() {
                     onPress={() => setSelectedCoupon(c)}
                   >
                     <View style={styles.cardHeader}>
-                      <Text style={[styles.cardCode, { color: config.accentColor }]}>{c.code}</Text>
+                      <Text style={styles.cardCode}>{c.code}</Text>
                       <View style={[styles.statusBadge, { backgroundColor: badgeColor }]}>
                         <Text style={styles.statusBadgeText}>{badgeLabel}</Text>
                       </View>
@@ -766,8 +1045,8 @@ export default function App() {
           <Text style={styles.label}>Dirección o Ciudad</Text>
           <TextInput style={styles.input} value={editAddress} onChangeText={setEditAddress} />
 
-          <Text style={styles.sectionTitle}>Color de Marca</Text>
-          <View style={styles.colorRow}>
+          <Text style={styles.sectionTitle}>Color de Marca (9 opciones)</Text>
+          <View style={styles.colorGrid}>
             {COLOR_PALETTE.map((col) => (
               <TouchableOpacity
                 key={col.hex}
@@ -796,7 +1075,9 @@ export default function App() {
             style={[styles.primaryBtn, { backgroundColor: config.accentColor }]}
             onPress={() => requestPinForAction({ type: 'SAVE_CONFIG' })}
           >
-            <Text style={styles.primaryBtnText}>GUARDAR CONFIGURACIÓN</Text>
+            <Text style={[styles.primaryBtnText, { color: headerTextColor }]}>
+              GUARDAR CONFIGURACIÓN
+            </Text>
           </TouchableOpacity>
         </ScrollView>
       )}
@@ -807,59 +1088,53 @@ export default function App() {
           <View style={styles.modalContainer}>
             {selectedCoupon && (
               <ScrollView>
+                {/* Selector rápido de formato también en la vista previa */}
+                <ScrollView
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  style={{ marginBottom: 8 }}
+                >
+                  {TICKET_TEMPLATES.map((tpl) => (
+                    <TouchableOpacity
+                      key={tpl.id}
+                      style={[
+                        styles.templateChipSmall,
+                        (selectedCoupon.template || 'CLASSIC') === tpl.id && {
+                          backgroundColor: config.accentColor,
+                          borderColor: config.accentColor,
+                        },
+                      ]}
+                      onPress={() => {
+                        const updatedCoupon = { ...selectedCoupon, template: tpl.id };
+                        setSelectedCoupon(updatedCoupon);
+                        const updatedList = coupons.map((item) =>
+                          item.id === updatedCoupon.id ? updatedCoupon : item
+                        );
+                        persistCoupons(updatedList);
+                      }}
+                    >
+                      <Text
+                        style={[
+                          styles.templateChipTextSmall,
+                          (selectedCoupon.template || 'CLASSIC') === tpl.id && {
+                            color: headerTextColor,
+                            fontWeight: 'bold',
+                          },
+                        ]}
+                      >
+                        {tpl.label}
+                      </Text>
+                    </TouchableOpacity>
+                  ))}
+                </ScrollView>
+
                 {/* Ticket capturable como imagen */}
                 <ViewShot
                   ref={ticketRef}
                   options={{ format: 'png', quality: 1.0 }}
                   style={styles.ticketCaptureWrapper}
                 >
-                  <View style={[styles.ticketBox, { borderColor: config.accentColor }]}>
-                    <View style={[styles.ticketHeader, { backgroundColor: config.accentColor }]}>
-                      <Text style={styles.ticketBiz}>{config.businessName}</Text>
-                      <Text style={styles.ticketCat}>{config.category}</Text>
-                    </View>
-
-                    <View style={styles.ticketBody}>
-                      <Text style={styles.ticketTitle}>{selectedCoupon.title}</Text>
-                      <Text style={[styles.ticketValue, { color: config.accentColor }]}>
-                        {formatBenefitText(selectedCoupon)}
-                      </Text>
-
-                      <View style={styles.ticketCodeBox}>
-                        <Text style={styles.ticketCodeText}>{selectedCoupon.code}</Text>
-                      </View>
-
-                      <View style={styles.ticketMeta}>
-                        <Text style={styles.ticketMetaLine}>
-                          <Text style={{ fontWeight: 'bold' }}>Titular: </Text>
-                          {selectedCoupon.clientName}
-                        </Text>
-                        {selectedCoupon.clientDni ? (
-                          <Text style={styles.ticketMetaLine}>
-                            <Text style={{ fontWeight: 'bold' }}>DNI: </Text>
-                            {selectedCoupon.clientDni}
-                          </Text>
-                        ) : null}
-                        <Text style={styles.ticketMetaLine}>
-                          <Text style={{ fontWeight: 'bold' }}>Válido hasta: </Text>
-                          {formatDate(selectedCoupon.expiresAt)}
-                        </Text>
-                        {selectedCoupon.notes ? (
-                          <Text style={styles.ticketMetaLine}>
-                            <Text style={{ fontWeight: 'bold' }}>Condiciones: </Text>
-                            {selectedCoupon.notes}
-                          </Text>
-                        ) : null}
-                      </View>
-                    </View>
-
-                    <View style={styles.ticketFooter}>
-                      <Text style={styles.ticketFooterText}>
-                        {config.address ? `${config.address} • ` : ''}
-                        {config.phone || 'Presentar al momento de la compra'}
-                      </Text>
-                    </View>
-                  </View>
+                  {renderTicketVisual(selectedCoupon)}
                 </ViewShot>
 
                 {/* Botones de envío directo */}
@@ -906,12 +1181,15 @@ export default function App() {
                 {getEffectiveStatus(selectedCoupon) === 'ACTIVE' && (
                   <View style={styles.actionGrid}>
                     <TouchableOpacity
-                      style={[styles.actionBtn, { backgroundColor: config.accentColor }]}
+                      style={[styles.actionBtn, { backgroundColor: '#059669' }]}
                       onPress={() =>
                         requestPinForAction({ type: 'REDEEM', couponId: selectedCoupon.id })
                       }
                     >
-                      <Text style={styles.actionBtnText}>✓ Validar Canje (PIN)</Text>
+                      <Text style={styles.actionBtnText}>
+                        ✓ Validar Uso ({(selectedCoupon.usedCount || 0) + 1}/
+                        {selectedCoupon.maxUses || 1})
+                      </Text>
                     </TouchableOpacity>
 
                     <TouchableOpacity
@@ -961,7 +1239,7 @@ export default function App() {
                 <Text style={styles.actionBtnText}>Cancelar</Text>
               </TouchableOpacity>
               <TouchableOpacity
-                style={[styles.actionBtn, { backgroundColor: config.accentColor }]}
+                style={[styles.actionBtn, { backgroundColor: '#111827' }]}
                 onPress={confirmPinAction}
               >
                 <Text style={styles.actionBtnText}>Confirmar</Text>
@@ -987,24 +1265,21 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   topBarTitle: {
-    color: '#FFFFFF',
     fontSize: 18,
     fontWeight: 'bold',
     letterSpacing: 1,
   },
   topBarSub: {
-    color: '#E5E7EB',
     fontSize: 12,
     marginTop: 2,
   },
   brandBadge: {
-    backgroundColor: 'rgba(255,255,255,0.2)',
+    backgroundColor: 'rgba(0,0,0,0.15)',
     paddingHorizontal: 10,
     paddingVertical: 6,
     borderRadius: 8,
   },
   brandBadgeText: {
-    color: '#FFFFFF',
     fontWeight: 'bold',
     fontSize: 13,
   },
@@ -1028,7 +1303,7 @@ const styles = StyleSheet.create({
   },
   contentPad: {
     padding: 16,
-    paddingBottom: 40,
+    paddingBottom: 110,
   },
   sectionTitle: {
     fontSize: 15,
@@ -1057,19 +1332,46 @@ const styles = StyleSheet.create({
   twoCol: {
     flexDirection: 'row',
   },
-  segmentRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    marginBottom: 6,
+  templateChip: {
+    paddingHorizontal: 14,
+    paddingVertical: 9,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: '#D1D5DB',
+    backgroundColor: '#FFFFFF',
+    marginRight: 8,
   },
-  segmentBtn: {
-    flex: 1,
+  templateChipText: {
+    fontSize: 13,
+    color: '#374151',
+  },
+  templateChipSmall: {
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 6,
+    borderWidth: 1,
+    borderColor: '#D1D5DB',
+    backgroundColor: '#F9FAFB',
+    marginRight: 6,
+  },
+  templateChipTextSmall: {
+    fontSize: 11,
+    color: '#374151',
+  },
+  segmentGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'space-between',
+    marginBottom: 4,
+  },
+  segmentBtnHalf: {
+    width: '48.5%',
     paddingVertical: 10,
     borderWidth: 1,
     borderColor: '#D1D5DB',
     borderRadius: 8,
     alignItems: 'center',
-    marginHorizontal: 3,
+    marginBottom: 8,
     backgroundColor: '#FFFFFF',
   },
   segmentText: {
@@ -1077,13 +1379,12 @@ const styles = StyleSheet.create({
     color: '#374151',
   },
   primaryBtn: {
-    marginTop: 20,
-    paddingVertical: 14,
+    marginTop: 22,
+    paddingVertical: 15,
     borderRadius: 10,
     alignItems: 'center',
   },
   primaryBtnText: {
-    color: '#FFFFFF',
     fontWeight: 'bold',
     fontSize: 15,
     letterSpacing: 0.5,
@@ -1137,6 +1438,7 @@ const styles = StyleSheet.create({
     fontSize: 15,
     fontWeight: 'bold',
     letterSpacing: 1,
+    color: '#111827',
   },
   statusBadge: {
     paddingHorizontal: 8,
@@ -1149,7 +1451,7 @@ const styles = StyleSheet.create({
     fontWeight: 'bold',
   },
   cardBenefit: {
-    fontSize: 22,
+    fontSize: 21,
     fontWeight: 'bold',
     color: '#111827',
     marginVertical: 4,
@@ -1163,36 +1465,41 @@ const styles = StyleSheet.create({
     color: '#6B7280',
     marginTop: 2,
   },
-  colorRow: {
+  colorGrid: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     marginVertical: 8,
   },
   colorDot: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
+    width: 38,
+    height: 38,
+    borderRadius: 19,
     marginRight: 12,
+    marginBottom: 10,
+    borderWidth: 1,
+    borderColor: '#D1D5DB',
   },
   colorDotSelected: {
-    borderWidth: 3,
+    borderWidth: 3.5,
     borderColor: '#111827',
   },
   modalOverlay: {
     flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.6)',
+    backgroundColor: 'rgba(0,0,0,0.65)',
     justifyContent: 'center',
-    padding: 16,
+    padding: 14,
   },
   modalContainer: {
     backgroundColor: '#FFFFFF',
     borderRadius: 14,
-    padding: 16,
-    maxHeight: '92%',
+    padding: 14,
+    maxHeight: '94%',
   },
   ticketCaptureWrapper: {
     backgroundColor: '#FFFFFF',
     padding: 4,
   },
+  // Estilos Formato 1 (Clásico) y base
   ticketBox: {
     borderWidth: 2,
     borderStyle: 'dashed',
@@ -1205,13 +1512,11 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   ticketBiz: {
-    color: '#FFFFFF',
     fontSize: 18,
     fontWeight: 'bold',
     letterSpacing: 1,
   },
   ticketCat: {
-    color: '#F3F4F6',
     fontSize: 12,
     marginTop: 2,
   },
@@ -1227,9 +1532,10 @@ const styles = StyleSheet.create({
     textTransform: 'uppercase',
   },
   ticketValue: {
-    fontSize: 34,
+    fontSize: 32,
     fontWeight: 'bold',
     marginVertical: 8,
+    textAlign: 'center',
   },
   ticketCodeBox: {
     backgroundColor: '#F3F4F6',
@@ -1260,7 +1566,7 @@ const styles = StyleSheet.create({
   },
   ticketFooter: {
     backgroundColor: '#F9FAFB',
-    padding: 10,
+    padding: 9,
     alignItems: 'center',
     borderTopWidth: 1,
     borderTopColor: '#E5E7EB',
@@ -1268,6 +1574,176 @@ const styles = StyleSheet.create({
   ticketFooterText: {
     fontSize: 11,
     color: '#6B7280',
+    textAlign: 'center',
+  },
+  // Estilos Formato 2 (Gala / Regalo)
+  galaTopStrip: {
+    padding: 14,
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  galaRibbonIcon: {
+    fontSize: 28,
+  },
+  galaValueCircle: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 32,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    alignItems: 'center',
+    justifyContent: 'center',
+    minWidth: 64,
+  },
+  galaCircleLabel: {
+    fontSize: 9,
+    fontWeight: 'bold',
+    color: '#6B7280',
+  },
+  galaCircleVal: {
+    fontSize: 13,
+    fontWeight: 'bold',
+  },
+  galaScriptTitle: {
+    fontSize: 18,
+    fontWeight: 'bold',
+    letterSpacing: 1,
+    marginBottom: 6,
+    textAlign: 'center',
+  },
+  // Estilos Formato 3 (Luxury Dark)
+  luxRibbonTop: {
+    padding: 14,
+    borderBottomWidth: 1,
+    borderBottomColor: '#F59E0B',
+    alignItems: 'center',
+  },
+  luxRibbonText: {
+    color: '#F59E0B',
+    fontSize: 18,
+    fontWeight: 'bold',
+    letterSpacing: 1.5,
+  },
+  luxCatText: {
+    color: '#9CA3AF',
+    fontSize: 11,
+    marginTop: 2,
+  },
+  // Estilos Formato 4 (Ticket Troquelado)
+  stubOuter: {
+    borderWidth: 2,
+    borderRadius: 10,
+    overflow: 'hidden',
+    backgroundColor: '#FFFFFF',
+  },
+  stubBanner: {
+    paddingVertical: 8,
+    paddingHorizontal: 12,
+    alignItems: 'center',
+  },
+  stubBannerText: {
+    fontWeight: 'bold',
+    fontSize: 15,
+    letterSpacing: 1,
+  },
+  stubMainRow: {
+    flexDirection: 'row',
+    padding: 12,
+    alignItems: 'center',
+  },
+  stubLeft: {
+    flex: 2,
+    paddingRight: 8,
+  },
+  stubTitle: {
+    fontSize: 11,
+    fontWeight: 'bold',
+    color: '#6B7280',
+  },
+  stubValue: {
+    fontSize: 26,
+    fontWeight: 'bold',
+    marginVertical: 4,
+  },
+  stubClient: {
+    fontSize: 12,
+    fontWeight: 'bold',
+    color: '#111827',
+  },
+  stubSmall: {
+    fontSize: 11,
+    color: '#4B5563',
+    marginTop: 2,
+  },
+  stubDivider: {
+    width: 1,
+    height: '90%',
+    borderLeftWidth: 1.5,
+    borderStyle: 'dashed',
+    borderColor: '#9CA3AF',
+    marginHorizontal: 8,
+  },
+  stubRight: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  barcodeLines: {
+    fontSize: 13,
+    fontWeight: 'bold',
+    letterSpacing: 1,
+    color: '#111827',
+  },
+  stubCode: {
+    fontSize: 11,
+    fontWeight: 'bold',
+    marginTop: 4,
+    color: '#111827',
+  },
+  // Estilos Formato 5 (Promo Moderna Split)
+  splitRow: {
+    flexDirection: 'row',
+  },
+  splitLeft: {
+    flex: 1.2,
+    padding: 14,
+    justifyContent: 'center',
+  },
+  splitBiz: {
+    fontSize: 12,
+    fontWeight: 'bold',
+    opacity: 0.9,
+  },
+  splitBenefit: {
+    fontSize: 26,
+    fontWeight: 'bold',
+    marginVertical: 6,
+  },
+  splitTitle: {
+    fontSize: 11,
+    fontWeight: 'bold',
+  },
+  splitRight: {
+    flex: 1,
+    padding: 12,
+    backgroundColor: '#111827',
+    justifyContent: 'center',
+  },
+  splitCodeLabel: {
+    color: '#9CA3AF',
+    fontSize: 10,
+    fontWeight: 'bold',
+  },
+  splitCode: {
+    color: '#F59E0B',
+    fontSize: 15,
+    fontWeight: 'bold',
+    letterSpacing: 1,
+    marginVertical: 4,
+  },
+  splitMeta: {
+    color: '#E5E7EB',
+    fontSize: 11,
+    marginTop: 2,
   },
   actionGrid: {
     flexDirection: 'row',
