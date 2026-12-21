@@ -5,11 +5,15 @@
     "version": "1.0.0",
     "orientation": "portrait",
     "userInterfaceStyle": "light",
+    "splash": {
+      "backgroundColor": "#2563EB",
+      "resizeMode": "contain"
+    },
     "android": {
       "package": "com.salvador.cuponerapro",
       "versionCode": 1,
       "adaptiveIcon": {
-        "backgroundColor": "#ffffff"
+        "backgroundColor": "#2563EB"
       }
     }
   }
