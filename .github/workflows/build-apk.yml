@@ -43,3 +43,4 @@ jobs:
         with:
           name: Cuponera-Pro-APK
           path: android/app/build/outputs/apk/release/app-release.apk
+
