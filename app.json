@@ -5,6 +5,7 @@
     "version": "1.0.0",
     "orientation": "portrait",
     "userInterfaceStyle": "light",
+    "icon": "./icon.png",
     "splash": {
       "backgroundColor": "#2563EB",
       "resizeMode": "contain"
@@ -13,6 +14,7 @@
       "package": "com.salvador.cuponerapro",
       "versionCode": 1,
       "adaptiveIcon": {
+        "foregroundImage": "./icon.png",
         "backgroundColor": "#2563EB"
       }
     }
